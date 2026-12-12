@@ -1,0 +1,30 @@
+{
+  "name": "whatsapp-dots-agent",
+  "version": "1.0.0",
+  "description": "Local WhatsApp console and automations for Windows.",
+  "private": true,
+  "type": "module",
+  "main": "src/service.js",
+  "scripts": {
+    "start": "node src/service.js",
+    "test": "node --test",
+    "check": "node --check src/launch.mjs && node --check src/service.js && node --check src/http/control-server.js && node --check src/accounts/account-manager.js && node --check src/storage/store.js && node --check src/baileys/auth-store.js && node --check src/messages/message-utils.js && node --check .agents/skills/whatsapp-baileys/scripts/whatsapp.mjs"
+  },
+  "engines": {
+    "node": "24.x"
+  },
+  "dependencies": {
+    "@hapi/boom": "^10.0.1",
+    "@hono/node-server": "^2.1.5",
+    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "better-sqlite3-multiple-ciphers": "^13.0.3",
+    "hono": "^4.13.14",
+    "htmx.org": "^2.0.11",
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4",
+    "sharp": "0.35.5"
+  },
+  "optionalDependencies": {
+    "@primno/dpapi": "^2.0.1"
+  }
+}

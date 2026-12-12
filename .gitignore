@@ -1,0 +1,11 @@
+/node_modules/
+/data/
+/.control/
+/auth_info_baileys/
+/captured_messages/
+/contacts.json
+.env
+.env.*
+*.sqlite
+*.sqlite-*
+*.log

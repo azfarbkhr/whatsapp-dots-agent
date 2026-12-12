@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatsApp Dots Agent · UI Preview</title>
+<link rel="stylesheet" href="preview.css">
+<script defer src="icons.js"></script>
+<script defer src="workspace.js"></script>
+<script defer src="preview.js"></script>
+</head>
+<body>
+<header class="mobile-header">
+  <button type="button" class="icon-action" id="menu-toggle" data-action="open-menu" data-icon="menu" aria-label="Open navigation" aria-controls="navigation-drawer" aria-expanded="false"></button>
+  <span id="mobile-title">Accounts</span>
+  <button type="button" class="icon-action" data-action="search" data-icon="search" aria-label="Search messages"></button>
+</header>
+<aside class="sidebar" id="sidebar">
+  <button class="search-launch" data-action="search" aria-keyshortcuts="Control+K Meta+K"><span data-icon="search" aria-hidden="true"></span> Search messages</button>
+  <nav aria-label="Main navigation">
+    <a href="#accounts"><span data-icon="contact-round" aria-hidden="true"></span> Accounts</a>
+    <a href="#chats"><span data-icon="messages-square" aria-hidden="true"></span> Chats</a>
+    <a href="#contacts"><span data-icon="contact" aria-hidden="true"></span> Contacts</a>
+    <a href="#messages"><span data-icon="list" aria-hidden="true"></span> Messages</a>
+    <a href="#outbox"><span data-icon="send" aria-hidden="true"></span> Outbox</a>
+    <a href="#activity"><span data-icon="clipboard-list" aria-hidden="true"></span> Application activity</a>
+    <a href="#automations"><span data-icon="zap" aria-hidden="true"></span> Automations</a>
+    <a href="#events"><span data-icon="radio" aria-hidden="true"></span> WhatsApp events</a>
+  </nav>
+</aside>
+<main id="workspace"></main>
+<dialog id="navigation-drawer" aria-labelledby="drawer-title">
+  <header class="dialog-head"><h2 id="drawer-title">Navigation</h2>
+  <button type="button" class="icon-action quiet" data-action="close-menu" data-icon="x" aria-label="Close navigation"></button></header>
+</dialog>
+<dialog id="editor" aria-labelledby="editor-title"></dialog>
+<dialog id="search" aria-labelledby="search-title"></dialog>
+<dialog id="detail" aria-labelledby="detail-title"></dialog>
+<dialog id="picker" aria-labelledby="picker-title"></dialog>
+<div id="notice" role="status" aria-live="polite"></div>
+</body>
+</html>
