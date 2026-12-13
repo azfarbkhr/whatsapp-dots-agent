@@ -124,6 +124,7 @@ summary{cursor:pointer;font-weight:600}
 .icon-action,.actions .icon-action{width:26px;height:26px;min-height:26px;border-radius:5px}
 .actions{gap:3px}
 .action-column{width:1%;white-space:nowrap}
+.row-number{width:1%;color:var(--muted);font-variant-numeric:tabular-nums}
 th.action-column,td.action-column,td.action-column:first-child,th.action-column:first-child{padding:6px 8px}
 .event-json{max-height:min(56vh,520px);font-size:12px}
 .mobile-header{display:none}

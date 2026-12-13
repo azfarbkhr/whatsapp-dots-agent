@@ -39,7 +39,10 @@ const perform=async(name,payload)=>{
 }
 async function refresh({redraw=true}={}){
     if(!refreshing)refreshing=api.bootstrap().then(data=>{
-        retain(accounts,(data.accounts||[]).map(a=>({...a,status:a.connected?'Connected':displayStatus(a.status),lastSync:a.lastSync||a.lastSyncAt})))
+        retain(accounts,(data.accounts||[]).map(a=>{
+            const connection=a.connected?'connected':a.status||'unknown'
+            return {...a,connection,status:displayStatus(connection),lastSync:a.lastSync||a.lastSyncAt}
+        }))
         retain(receivers,(data.receivers||[]).map(r=>({...r,account:r.accountId||r.account,events:r.events||[],status:displayStatus(r.status),last:r.last||displayTime(r.lastRunAt)})))
         retain(runs,(data.runs||[]).map(r=>({...r,receiver:r.receiverName||r.receiver||receivers.find(a=>a.id===r.receiverId)?.name||r.receiverId,
             status:displayStatus(r.status),time:displayTime(r.time||r.startedAt||r.createdAt)})))
@@ -56,13 +59,14 @@ const events = {
     'message.reaction':'Message reaction', 'message.deleted':'Message deleted'
 }
 const examples = [
-    { name:'Triage support messages', account:'Support', events:['message.received'], command:'python triage.py {{event.file}}',
-        chat:'Support Inbox', sender:'Mariam Khan', prefix:'/triage', help:'Pass new support messages to a Python script.' },
-    { name:'Save invoice requests', account:'Support', events:['message.received'], command:'node save-invoices.mjs {{event.file}}',
-        chat:'Support Inbox', sender:'Mariam Khan', prefix:'/triage', help:'Save an incoming invoice request for processing.' },
-    { name:'Collect customer reactions', account:'Work', events:['message.reaction','message.edited'], command:'python reactions.py {{event.file}}',
-        chat:'Customer Updates', sender:'Zara Ali', prefix:'', help:'Capture reactions and edits for a selected chat.' }
-]
+    { name:'Record an invoice', prefix:'/invoice', prompt:'record-invoice', effort:'low',
+        help:'Use /invoice with an image or video, or send it after a voice note. Saves a local invoice record.' },
+    { name:'Summarize the last 24 hours', prefix:'/summary', prompt:'summarize-chat', effort:'medium',
+        help:'Send /summary in a group or direct chat. Posts a summary back to the same conversation.' },
+    { name:'Respond to a message', prefix:'/draft', prompt:'draft-reply', effort:'low',
+        help:'Send /draft with your message. The response is sent to the same conversation.' },
+].map(example=>({...example,events:['message.received','message.sent'],
+    command:`node.exe scripts/run-agent/codex.mjs --prompt-file scripts/run-agent/prompts/${example.prompt}.md --event-file {{event.file}} --reasoning-effort ${example.effort}`}))
 const payloadSamples = {
     'message.received':{direction:'inbound',text:'Please confirm the invoice number.'},
     'message.sent':{direction:'outbound',text:'I sent the invoice copy.'},
@@ -84,20 +88,34 @@ const btn = (label,action,id='',style='',attributes='') => {
         ${symbol?`aria-label="${esc(accessible)}" title="${esc(accessible)}"`:''}>${symbol?icon(symbol):label}</button>`
 }
 const badge = (label) => `<span class="badge ${['Active','Enabled','Connected','Succeeded','Ready','Completed','Sent','Delivered'].includes(label)?'green':['Failed','Disconnected','Uncertain'].includes(label)?'amber':''}">${esc(label)}</span>`
-const table = (heads,rows,receiverIds=[]) => {
+const table = (heads,rows,receiverRows=[]) => {
+    if (heads[0] !== '#') {
+        heads = ['#', ...heads]
+        rows = rows.map((row, index) => [index + 1, ...row])
+    }
     const actionColumn=heads.indexOf('Actions')
     const order=heads.map((_,index)=>index)
-    if(actionColumn>=0)order.unshift(order.splice(actionColumn,1)[0])
+    if(actionColumn>=0){
+        order.splice(actionColumn,1)
+        order.splice(heads[0]==='#'?1:0,0,actionColumn)
+    }
     const columnClass=(head)=>{
-        const classes=[head==='Actions'?'action-column':'',head==='Message'?'message-column':''].filter(Boolean).join(' ')
-        return classes?` class="${classes}"`:''
+        const name={'#':'row-number','Actions':'action-column','Message':'message-column'}[head]
+        return name?` class="${name}"`:''
     }
     return `<div class="table-wrap"><table><thead><tr>${order.map(i=>`<th scope="col"${columnClass(heads[i])}>${heads[i]}</th>`).join('')}</tr></thead>
-      <tbody>${rows.map((row,index)=>`<tr ${receiverIds[index]?`class="receiver-row" data-receiver-id="${esc(receiverIds[index])}" tabindex="0" aria-label="Edit ${esc(receivers[index].name)}"`:''}>
-      ${order.map(i=>`<td${columnClass(heads[i])}>${row[i]}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+      <tbody>${rows.map((row,index)=>{
+          const receiver=receiverRows[index]
+          return `<tr ${receiver?`class="receiver-row" data-receiver-id="${esc(receiver.id)}" tabindex="0" aria-label="Edit ${esc(receiver.name)}"`:''}>
+          ${order.map(i=>`<td${columnClass(heads[i])}>${row[i]}</td>`).join('')}</tr>`
+      }).join('')}</tbody></table></div>`
 }
 const title = (name,sub,action='') => `<header class="heading"><div><h1>${name}</h1><p>${sub}</p></div>${action}</header>`
 const panelHead = (name,sub='',action='') => `<header class="panel-heading"><div><h2>${name}</h2>${sub?`<p>${sub}</p>`:''}</div>${action}</header>`
+const filterBar = (...controls) => `<div class="filter-bar">${controls.join('')}</div>`
+const selectFilter = (label,key,selected,options) => `<label class="field">${label}<select data-filter="${key}" aria-label="Filter by ${esc(label.toLowerCase())}">
+    ${options.map(([value,text])=>`<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(text)}</option>`).join('')}
+    </select></label>`
 const accountOptions = (selected='',all=false) => `${all?'<option value="">All accounts</option>':''}${accounts.map(a=>`<option value="${esc(a.id)}" ${a.id===selected?'selected':''}>${esc(a.name)}</option>`).join('')}`
 const dialogHead = (id,name,sub='') => `<header class="dialog-head"><div><h2 id="${id}-title">${name}</h2>${sub?`<p>${sub}</p>`:''}</div>${btn('✕','close',id,'quiet')}</header>`
 const dialogFoot = (id,content) => `<footer class="dialog-foot">${btn('Cancel','close',id)}${content}</footer>`
@@ -106,15 +124,20 @@ const toast = (text) => {
     clearTimeout(toastTimer)
     toastTimer=setTimeout(()=>$('#notice').textContent='',2700)
 }
-const renderAutomations = () => title('Automations','Run a local command when a selected WhatsApp event occurs.',btn('+ Add receiver','add','','primary'))+
-    `<section class="panel">${panelHead('Command receivers','Choose which WhatsApp events each command receives.')}
-    ${table(['Receiver','Account','Subscribed events','Command','Status','Last run','Actions'],receivers.map(row=>[
-        `<strong>${esc(row.name)}</strong>`,esc(accountLabel(row.account)),
+function renderAutomations() {
+    const {status=''}=getRoute()
+    const rows=receivers.filter(row=>!status||status===(row.enabled?'enabled':'paused'))
+    const filter=selectFilter('Status','status',status,[['','All statuses'],['enabled','Enabled'],['paused','Paused']])
+    return title('Automations','Run a local command when a selected WhatsApp event occurs.',btn('+ Add receiver','add','','primary'))+
+    `<section class="panel">${filterBar(filter)}
+    ${rows.length?table(['#','Receiver','Account','Subscribed events','Command','Status','Last run','Actions'],rows.map((row,index)=>[
+        index+1,`<strong>${esc(row.name)}</strong>`,esc(accountLabel(row.account)),
         `<div class="line">${row.events.map(e=>badge(events[e]||e)).join('')}</div>`,
         `<code class="command" title="${esc(row.command)}">${esc(row.command)}</code>`,
-        badge(row.enabled?'Enabled':'Paused'),`${row.status?badge(row.status):''}<small>${row.last}</small>`,
+        badge(row.enabled?'Enabled':'Paused'),`${row.status?badge(row.status):''}<small>${esc(row.last)}</small>`,
         `<div class="actions">${btn(row.enabled?'Pause':'Enable','toggle',row.id)}</div>`
-    ]),receivers.map(r=>r.id))}</section>`
+    ]),rows):`<div class="empty">${status?'No automations match this status.':'No automations. Add a receiver to get started.'}</div>`}</section>`
+}
 function examplePayload(kind,accountId) {
     const sample=payloadSamples[kind]||payloadSamples['message.received']
     return {
@@ -168,7 +191,7 @@ function setPage(page, params={}) {
     if(location.hash===next)render()
     else location.hash=next
 }
-const ui=window.createWorkspace({ $, accounts, messages, esc, btn, badge, table, title, panelHead, dialogHead,
+const ui=window.createWorkspace({ $, accounts, messages, esc, btn, badge, table, title, panelHead, filterBar, selectFilter, dialogHead,
     dialogFoot, toast, editor, detail, setPage, getRoute, render, accountOptions, icon, api, perform, refresh, accountLabel, displayStatus, displayTime, mergeMessages })
 const drawer=$('#navigation-drawer')
 const sidebar=$('#sidebar')
@@ -191,6 +214,7 @@ function render() {
     const requested=getRoute().page
     const pages={...ui.pages,automations:renderAutomations,events:renderEvents}
     const page=Object.hasOwn(pages,requested)?requested:'accounts'
+    const focusedFilter=page===lastRoute?document.activeElement?.dataset.filter:null
     if(page!==lastRoute)ui.resetQueries()
     lastRoute=page
     workspace.innerHTML=pages[page]()
@@ -201,6 +225,7 @@ function render() {
         else link.removeAttribute('aria-current')
     }
     ui.afterRender(page)
+    if(focusedFilter)$(`[data-filter="${CSS.escape(focusedFilter)}"]`,workspace)?.focus({preventScroll:true})
 }
 function openReceiver(row={},example=false) {
     if(!accounts.length){toast('Link a WhatsApp account before adding a receiver.');return}
@@ -211,12 +236,12 @@ function openReceiver(row={},example=false) {
             ${examples.map((item,i)=>`<button type="button" class="template" data-action="example" data-id="${i}">
             <span>${esc(item.name)}<small>${esc(item.help)}</small></span>${icon('arrow-right')}</button>`).join('')}</div></details>`}
         <section class="editor-section"><div class="form-grid">
-        <label class="field">Receiver name<input name="name" required maxlength="80" value="${esc(row.name)}" placeholder="e.g. Triage support messages"></label>
+        <label class="field">Receiver name<input name="name" required maxlength="80" value="${esc(row.name)}" placeholder="e.g. Summarize the last 24 hours"></label>
         <label class="field">WhatsApp account<select name="account">${accountOptions(row.account||accounts[0]?.id)}</select></label></div></section>
         <section class="editor-section"><h3>Subscribed events</h3><div class="checks">${Object.entries(events).map(([id,label])=>
             `<label class="check"><input type="checkbox" name="event" value="${id}" ${eventNames.includes(id)?'checked':''}>${label}</label>`).join('')}</div>
         <details class="lower" ${row.chat||row.chatIds?.length||row.senderIds?.length?'open':''}><summary>Chat and sender filters</summary>
-        ${ui.filtersMarkup()}<label class="field lower">Message starts with<input name="prefix" value="${esc(row.prefix)}" placeholder="e.g. /triage"></label></details></section>
+        ${ui.filtersMarkup()}<label class="field lower">Message starts with<input name="prefix" value="${esc(row.prefix)}" placeholder="e.g. /summary"></label></details></section>
         <section class="editor-section"><h3>Command</h3>
         <label class="field">Command to run<input class="mono" name="command" required value="${esc(row.command)}" placeholder="python triage.py {{event.file}}">
         <small>Insert the event file variable as an argument to pass that execution’s JSON file to your program.</small></label>
@@ -382,7 +407,7 @@ async function copy(text) {
     try { await navigator.clipboard.writeText(text); toast('Copied to clipboard.') }
     catch { toast('Clipboard unavailable. You can select and copy the value.') }
 }
-const openRun = (id) => {
+const openRun = async (id) => {
     const stored=eventLog.flatMap(e=>e.results||[]).find(r=>r.id===id)
     const run=runs.find(r=>r.id===id)||(stored?{...stored,receiver:stored.name,status:displayStatus(stored.status),
         time:displayTime(stored.finishedAt||stored.startedAt)}:null)
@@ -390,9 +415,18 @@ const openRun = (id) => {
     const failed=run.status==='Failed'
     detail.innerHTML=dialogHead('detail',esc(run.receiver),`${esc(run.id)} · ${esc(events[run.event]||run.event||run.status)}`)+
         `<div class="dialog-body"><div class="line">${badge(run.status)}<small>${esc(run.time)} · ${run.duration}</small></div>
-        <pre class="sample">${esc(run.error||run.output||run.result||`Status: ${run.status}`)}</pre>
+        <pre class="sample" data-run-output="${esc(id)}">${esc(run.error||run.output||run.result||`Status: ${run.status}`)}</pre>
         ${failed?`<div class="inline-tools">${btn('Retry','retry',id,'primary')}</div>`:''}</div>`
     detail.showModal()
+    try {
+        const {output,diagnostics}=await api.get('/runs/'+encodeURIComponent(id))
+        const result=detail.querySelector('[data-run-output]')
+        if(detail.open&&result?.dataset.runOutput===id&&(output||diagnostics)){
+            result.textContent=[run.error,output||diagnostics].filter(Boolean).join('\n\n')
+        }
+    } catch (error) {
+        if(detail.open&&detail.querySelector('[data-run-output]')?.dataset.runOutput===id) toast(error.message)
+    }
 }
 document.addEventListener('click',async(e)=>{
     const button=e.target.closest('[data-action]')

@@ -1,4 +1,4 @@
-window.createWorkspace = ({ $, accounts, messages, esc, btn, badge, table, title, panelHead, dialogHead, dialogFoot, toast, editor, detail, setPage, getRoute, render, accountOptions, icon, api, perform, refresh, accountLabel, displayStatus, displayTime, mergeMessages }) => {
+window.createWorkspace = ({ $, accounts, messages, esc, btn, badge, table, title, panelHead, filterBar, selectFilter, dialogHead, dialogFoot, toast, editor, detail, setPage, getRoute, render, accountOptions, icon, api, perform, refresh, accountLabel, displayStatus, displayTime, mergeMessages }) => {
     const picker = $('#picker')
 const contacts=[], chats=[], outbox=[], activity=[]
 const discoveredChats=new Map(), discoveredContacts=new Map(), searchTimers=new Map(), searchControllers=new Map()
@@ -118,7 +118,6 @@ function positionThread(){
     }
     const thread = (chat) => messages.filter(m=>chat&&m.account===chat.account&&(m.chatId===chat.id||m.chat===chat.name)).sort(chronological)
     const accountFilter = (value) => `<label class="field">Account<select data-filter="account" aria-label="Filter by account">${accountOptions(value,true)}</select></label>`
-    const filterBar = (...controls) => `<div class="filter-bar">${controls.join('')}</div>`
     const queryBox = (label,id,value='',placeholder='') => `<label class="field">${label}<input type="search" id="${id}" value="${esc(value)}" placeholder="${placeholder}"></label>`
     const link = (page,params,label,style='text-link') => `<a class="${style}" href="#${page}${Object.keys(params).length?'?'+new URLSearchParams(params):''}">${esc(label)}</a>`
     const iconLink = (page,params,label,symbol='arrow-up-right') => `<a class="button-link icon-action" aria-label="${esc(label)}" title="${esc(label)}" href="#${page}?${new URLSearchParams(params)}">${icon(symbol)}</a>`
@@ -159,12 +158,27 @@ document.addEventListener('toggle',event=>{
     menu.style.top=`${below+rect.height<=innerHeight-inset?below:Math.max(inset,above)}px`
 },true)
     function showAccounts() {
-        return title('Accounts','Manage WhatsApp accounts and open their conversations.',btn('＋ Add account','add-account','','primary'))+
-            section(grid(['Account','Number','Connection','Last sync','Unread messages','Actions'],accounts.map(a=>[
-                `<strong>${link('chats',{account:a.id},a.name)}</strong>`,esc(a.phone),badge(a.status)+(a.lastError?`<br><small class="muted">${esc(a.lastError)}</small>`:''),formatTime(a.lastSync,{alwaysDate:true}),esc(a.unreadCount??0),
+        const {connection=''}=getRoute()
+        const states=new Set(['connected','disconnected',...accounts.map(a=>a.connection)])
+        if(connection)states.add(connection)
+        const filter=selectFilter('Connection','connection',connection,[['','All connections'],
+            ...[...states].map(state=>[state,displayStatus(state)])])
+        const rows=accounts.filter(a=>!connection||a.connection===connection).map((a,index)=>{
+            const syncProgress=Number.isFinite(a.syncProgress)&&['syncing','paused'].includes(a.syncStatus)
+                ? ` ${Math.round(a.syncProgress)}%` : ''
+            return [
+                index+1,`<strong>${link('chats',{account:a.id},a.name)}</strong>`,esc(a.phone||'—'),
+                badge(a.status)+(a.lastError?`<small>${esc(a.lastError)}</small>`:''),
+                formatTime(a.lastConnectedAt,{alwaysDate:true}),formatTime(a.lastSync,{alwaysDate:true}),
+                a.syncStatus?badge(displayStatus(a.syncStatus)+syncProgress):'—',
+                formatTime(a.createdAt,{alwaysDate:true}),esc(a.unreadCount??0),
                 `<div class="actions">${iconLink('chats',{account:a.id},'View chats','messages-square')}${iconLink('contacts',{account:a.id},'View contacts','contact')}
                     ${accountMenu(a)}</div>`
-            ]),'No accounts. Add an account to get started.'))
+            ]
+        })
+        return title('Accounts','Manage WhatsApp accounts and open their conversations.',btn('＋ Add account','add-account','','primary'))+
+            section(filterBar(filter)+grid(['#','Account','Number','Connection','Last connected','Last sync','History sync','Added','Unread messages','Actions'],
+                rows,connection?'No accounts match this connection status.':'No accounts. Add an account to get started.'))
     }
     function chatList(selected) {
         const {account}=getRoute()
@@ -603,12 +617,12 @@ function outboxChange(id,mode) {
     }
     function change(target) {
         if(target.matches('[data-filter]')){
-            const {page,account,chat,event,sender}=getRoute()
+            const {page,account,chat,event,sender,connection,status}=getRoute()
             const key=target.dataset.filter
-            const params={account,chat,event,sender}
+            const params={account,chat,event,sender,connection,status}
             params[key]=target.value
             if(key==='account'){delete params.chat;delete params.sender;chatQuery='';threadQuery=''}
-            setPage(page,params);return true
+            setPage(page||'accounts',params);return true
         }
         if(target.dataset.contactMedia){
             const accountId=target.dataset.account

@@ -36,7 +36,7 @@ export function startArchive(manager) {
                     .run(lastCleanup - 7 * proposalLifetime)
                 db.prepare("UPDATE archive_runs SET status='expired',finished_at=? WHERE payload IS NULL AND status IN ('queued','retry')")
                     .run(lastCleanup)
-                db.prepare('UPDATE archive_attempts SET diagnostics=NULL WHERE diagnostics IS NOT NULL AND finished_at<?')
+                db.prepare('UPDATE archive_attempts SET diagnostics=NULL,output=NULL WHERE (diagnostics IS NOT NULL OR output IS NOT NULL) AND finished_at<?')
                     .run(lastCleanup-proposalLifetime)
             }
         } catch { console.error('Archive maintenance failed.') }

@@ -234,7 +234,7 @@ export function registerDashboard(app, manager, { config, sameSecret, sameOrigin
         app.get('/api/v1/local/'+collection, context => {
             const denied = requireToken(context,config.readToken)
             if (denied) return denied
-            const { accountId, chatId, cursor, senderId, direction, media, since, until, type } = context.req.query()
+            const { accountId, chatId, cursor, senderId, direction, media, since, until, before, type } = context.req.query()
             if (accountId || collection !== 'receivers') visibleAccount(manager,accountId)
             const limit = Number(context.req.query('limit') ?? 100)
             if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('Choose a limit from 1 to 100.')
@@ -242,7 +242,8 @@ export function registerDashboard(app, manager, { config, sameSecret, sameOrigin
             if (collection === 'messages') {
                 if (!chatId) throw new Error('Choose a conversation.')
                 if ((since && !/^\d+$/.test(since)) || (until && !/^\d+$/.test(until))) throw new Error('Use Unix seconds for message dates.')
-                return context.json(searchAccountMessages({accountId,chatId,query,cursor,senderId,direction,media,since,until,limit}))
+                return context.json(searchAccountMessages({accountId,chatId,query,cursor,senderId,direction,media,
+                    since,until,before,beforeChatId:chatId,limit}))
             }
             const offset = Number(cursor ?? 0)
             if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid list cursor.')
@@ -271,6 +272,11 @@ export function registerDashboard(app, manager, { config, sameSecret, sameOrigin
     app.get('/api/dashboard/events/:id', context => {
         const event = automation.getWhatsAppEvent?.(context.req.param('id'))
         return event ? context.json(event) : context.notFound()
+    })
+    app.get('/api/dashboard/runs/:id', context => {
+        const attempt = db.prepare(`SELECT a.output,a.diagnostics FROM archive_runs r
+            JOIN archive_attempts a ON a.run_id=r.id AND a.number=r.attempt WHERE r.id=?`).get(context.req.param('id'))
+        return context.json(attempt || {output:null,diagnostics:null})
     })
     async function performAction(context, input, source) {
         const aliases = { 'pair-start':'pair.start','pair-cancel':'pair.cancel','contact.add':'contact.save','contact.media':'contact.save',
@@ -400,7 +406,7 @@ export function registerDashboard(app, manager, { config, sameSecret, sameOrigin
         const denied = requireToken(context,config.manageToken)
         if (denied) return denied
         const input = await context.req.json()
-        if (!['pair.start','pair.cancel','account.sync','receiver.save','receiver.toggle'].includes(input?.action)) {
+        if (!['pair.start','pair.cancel','account.sync','receiver.save','receiver.toggle','media.download'].includes(input?.action)) {
             return context.json({error:'Unknown local action.'},400)
         }
         return performAction(context,input,'api')

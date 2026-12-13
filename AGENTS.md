@@ -1,6 +1,7 @@
-# Work with WhatsApp Dots Agent
+# Working on WhatsApp Dots Agent
 
-- For installation or first pairing, follow [SETUP.md](SETUP.md). Initiate pairing in the console or with the CLI, then have the user scan the QR code personally. Verify the selected account shows **Connected** before reporting pairing complete.
-- For WhatsApp tasks, read the [WhatsApp Baileys skill](.agents/skills/whatsapp-baileys/SKILL.md). It covers the local CLI, console pairing, and authorization for actions that affect WhatsApp. Resolve the intended account before taking account-specific actions.
-- Launch the console on the user's Windows desktop for pairing and account management. If you only have the Cowork shell, use the Windows browser through desktop access or guide the user through the local steps.
-- Use the local CLI or console for operational data. Keep `data/`, `.control/`, the Windows encryption key, QR codes, and downloaded attachments private. Share the source repository through Git or a source-only archive.
+- Read [DESIGN.md](docs/DESIGN.md) for component boundaries and [DEVELOPMENT.md](docs/DEVELOPMENT.md) for changes, fixtures and checks.
+- Follow [SETUP.md](docs/SETUP.md) for installation and first pairing. Read the [WhatsApp Baileys skill](.agents/skills/whatsapp-baileys/SKILL.md) before operating WhatsApp.
+- Use synthetic accounts and messages for tests and [demo screenshots](docs/DEMO.md). Share only reviewed source files. Keep private storage, credentials, QR codes and attachments out of commits and shared archives.
+- Include an ID or numbered first column in every user-facing grid or table.
+- When revising a skill, replace obsolete steps with the current workflow. Reserve prohibitions for recurring mistakes or explicit standing preferences.

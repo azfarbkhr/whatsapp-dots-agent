@@ -50,12 +50,16 @@ test('persistent receivers match multiple filters and deliver the exact inspecta
     await writeFile(join(directory,'receive.mjs'),`import { access, readFile, writeFile } from 'node:fs/promises';
         if(process.argv[4]) try{await access(process.argv[4])}catch{await writeFile(process.argv[4],'failed once');process.exit(7)}
         const payload=await readFile(process.argv[2],'utf8');
-        await writeFile(process.argv[3],payload);`)
+        await writeFile(process.argv[3],payload); console.log('fixture receiver result');`)
     const value = { name:'Capture team messages',accountId:'a',events:['message.received','message.sent'],
         command:`"${process.execPath}" receive.mjs {{event.file}} "${sink}"`,
         chatIds:[groupOne,groupTwo],senderIds:[first,second],prefix:'start' }
     const receiver = automation.saveReceiver('',value)
     assert.equal(receiver.enabled,false)
+    const config = JSON.parse(store.db.prepare('SELECT config FROM archive_rules WHERE id=?').get(receiver.id).config)
+    assert.equal(config.command.timeoutSeconds,3600)
+    config.command.timeoutSeconds = 90
+    store.db.prepare('UPDATE archive_rules SET config=? WHERE id=?').run(JSON.stringify(config),receiver.id)
     assert.deepEqual(automation.listReceivers('a')[0].events,value.events)
     automation.setReceiverEnabled(receiver.id,true)
     const message = (id,chat,sender,text, fromMe=false) => ({
@@ -73,13 +77,26 @@ test('persistent receivers match multiple filters and deliver the exact inspecta
     const firstPage = automation.listWhatsAppEvents({ accountId:'a',limit:1 })
     const nextPage = automation.listWhatsAppEvents({ accountId:'a',limit:1,before:firstPage.nextCursor })
     assert.notEqual(firstPage.events[0].id,nextPage.events[0].id)
-    await automation.processRun()
+    const originalSetTimeout = globalThis.setTimeout
+    const scheduledTimeouts = []
+    const timeoutMock = t.mock.method(globalThis,'setTimeout',(callback,delay,...args) => {
+        scheduledTimeouts.push(delay)
+        return originalSetTimeout(callback,delay,...args)
+    })
+    try {
+        await automation.processRun()
+    } finally {
+        timeoutMock.mock.restore()
+    }
+    assert.ok(scheduledTimeouts.includes(3_600_000))
     const saved = automation.getWhatsAppEvent(accepted.id)
     assert.deepEqual(saved.payload,JSON.parse(await readFile(sink,'utf8')))
     assert.equal(saved.payload.data.message.chat.id,groupTwo)
     assert.equal(saved.payload.data.message.sender.id,second)
     assert.deepEqual(saved.payload.data.message.reactions,[])
     assert.equal(saved.results[0].status,'succeeded')
+    assert.equal(store.db.prepare('SELECT output FROM archive_attempts WHERE run_id=?').get(saved.results[0].id).output,
+        'fixture receiver result')
     assert.equal((await readdir(store.DATA_DIRECTORY)).some(name => name.startsWith('receiver-event-')),false)
     automation.saveReceiver(receiver.id,{...value,name:'Renamed receiver'})
     assert.equal(automation.getReceiver(receiver.id).enabled,true)

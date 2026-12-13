@@ -12,7 +12,7 @@ import { bodyLimit } from 'hono/body-limit'
 import { html } from 'hono/html'
 import QRCode from 'qrcode'
 
-import { secureDirectory, secureFile } from '../storage/store.js'
+import { getOutboxByIdempotencyKey, secureDirectory, secureFile } from '../storage/store.js'
 import { CONTROL_HOST, CONTROL_PORT } from '../local-address.js'
 import { registerArchiveRoutes } from '../archive/routes.js'
 import { registerDashboard } from './dashboard.js'
@@ -1079,7 +1079,13 @@ export function createApp(manager, config, shutdown) {
     app.get('/api/v1/accounts/:accountId/outbox', (context) => {
         const denied = requireToken(context, config.readToken)
         if (denied) return denied
-        return sendJson(context, { ok: true, outbox: manager.listOutbox(context.req.param('accountId'), context.req.query('limit'), context.req.query('offset')) })
+        const accountId = context.req.param('accountId')
+        const requestId = context.req.query('requestId')
+        if (requestId) {
+            const entry = getOutboxByIdempotencyKey(accountId, 'cli:' + requestId)
+            return sendJson(context, { ok: true, outbox: entry ? [entry] : [] })
+        }
+        return sendJson(context, { ok: true, outbox: manager.listOutbox(accountId, context.req.query('limit'), context.req.query('offset')) })
     })
     app.get('/api/v1/accounts/:accountId/export', (context) => {
         const denied = requireToken(context, config.readToken)

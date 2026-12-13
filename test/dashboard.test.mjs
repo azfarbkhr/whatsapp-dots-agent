@@ -261,6 +261,29 @@ test('dashboard pairing is private until WhatsApp opens and console actions use 
         assert.equal((await cli(...sendArgs)).provider_message_id,'synth-2')
         assert.equal((await cli(...sendArgs)).provider_message_id,'synth-2')
         assert.equal(outgoing.length,2)
+
+        const events = await load('archive/event-ledger.js')
+        const now = Math.floor(Date.now()/1000)
+        const recordMessage = (messageId,chat,content,timestamp=now,sender=providerLid) => {
+            const participant = chat.endsWith('@g.us') ? sender : ''
+            manager.saveMessage(id,{key:{remoteJid:chat,id:messageId,participant},message:content,messageTimestamp:timestamp},'notify')
+            const messageRow = store.getMessage(id,chat,messageId,participant)
+            return events.buildEventPayload(messageId,'message.received',{accountId:id,messageRow},now*1000)
+        }
+        recordMessage('older-than-window',groupId,{conversation:'Outdated plan'},now-86401)
+        for(let index=0;index<101;index++) recordMessage('summary-'+index,groupId,{conversation:'Plan '+index},now-120+index)
+        recordMessage('unrelated-chat',chatId,{conversation:'Unrelated direct conversation'},now-1)
+        const summary = recordMessage('summary-command',groupId,{conversation:'/summary'})
+        recordMessage('later-message',groupId,{conversation:'After the command'},now)
+        const summaryArgs = ['messages','--account',id,'--chat',groupId,'--since',String(now-86400),
+            '--before',summary.data.message.ref,'--limit','100']
+        const summaryPage = await cli(...summaryArgs)
+        assert.equal(summaryPage.messages.length,100)
+        assert.equal(summaryPage.messages[0].text,'Plan 100')
+        assert.ok(summaryPage.nextCursor)
+        const finalSummaryPage = await cli(...summaryArgs,'--cursor',summaryPage.nextCursor)
+        assert.deepEqual(finalSummaryPage.messages.map(row=>row.text),['Plan 0'])
+        assert.equal(finalSummaryPage.nextCursor,null)
     } finally {
         await new Promise(resolve=>server.close(resolve))
     }

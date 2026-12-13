@@ -108,16 +108,25 @@ const names = `a.name AS account_name,
 
 export function searchArchive(input = {}, grant) {
     const { where, params } = searchFilter(input, grant)
+    if (input.before) {
+        const row = resolveMessage(input.before, { account_id: input.accountId, chat_jid: input.beforeChatId })
+        where.push(`(m.message_timestamp,m.rowid) < (?,(SELECT rowid FROM messages
+            WHERE account_id=? AND chat_jid=? AND message_id=? AND participant_jid=?))`)
+        params.push(row.message_timestamp, row.account_id, row.chat_jid, row.message_id, row.participant_jid)
+    }
+    const order = input.before ? ['m.message_timestamp','m.rowid'] : sort
     if (input.cursor) {
-        where.push(`(${sort.join(',')}) < (?,?,?,?,?)`)
-        params.push(...decode(input.cursor, 5))
+        where.push(`(${order.join(',')}) < (${order.map(() => '?').join(',')})`)
+        params.push(...decode(input.cursor, order.length))
     }
     const limit = Math.min(100, Math.max(1, Math.trunc(Number(input.limit) || 30)))
-    const rows = db.prepare(`SELECT m.*, ${names} ${archiveJoins} WHERE ${where.join(' AND ')}
-        ORDER BY ${sort.map((column) => column + ' DESC').join(',')} LIMIT ?`).all(...params, limit + 1)
+    const rows = db.prepare(`SELECT m.*, m.rowid AS archive_rowid, ${names} ${archiveJoins} WHERE ${where.join(' AND ')}
+        ORDER BY ${order.map((column) => column + ' DESC').join(',')} LIMIT ?`).all(...params, limit + 1)
     const more = rows.length > limit
     if (more) rows.pop()
-    return { messages: rows.map(publicMessage), nextCursor: more ? encode(key(rows.at(-1))) : null }
+    const last = rows.at(-1)
+    return { messages: rows.map(publicMessage), nextCursor: more
+        ? encode(input.before ? [last.message_timestamp,last.archive_rowid] : key(last)) : null }
 }
 
 export function messageContext(ref, grant) {

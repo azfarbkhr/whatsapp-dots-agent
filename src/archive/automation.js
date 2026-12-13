@@ -11,6 +11,7 @@ import { parseReceiverCommand } from './receiver-command.js'
 export { getWhatsAppEvent, listWhatsAppEvents, whatsappEvents } from './event-ledger.js'
 
 const maxQueue = 1000
+const receiverTimeoutSeconds = 60 * 60
 const allowedFields = ['messageRef', 'text', 'sentAt', 'accountId', 'chatId', 'senderId', 'type', 'status']
 const events = ['message.received','message.edited','message.reaction','message.deleted','account.connection','history.completed']
 const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -42,7 +43,7 @@ function validateReceiver(value) {
         format: 'receiver-v1', name, events: [...new Set(value.events)],
         match: { accountId, chatIds: addresses(value.chatIds), senderIds: addresses(value.senderIds), prefix,
             maxAgeSeconds: 300 },
-        command: { ...command, line: value.command.trim(), timeoutSeconds: 90 },
+        command: { ...command, line: value.command.trim(), timeoutSeconds: receiverTimeoutSeconds },
         result: 'status', retry: 'manual', inputTemplate: null, diagnostics: true,
     }
 }
@@ -328,7 +329,8 @@ function runCommand(config, envelope, signal) {
             }
         }
         const abort = () => stop('Interrupted during shutdown.')
-        const timer = setTimeout(() => stop('Command timed out.'), config.command.timeoutSeconds * 1000)
+        const timeoutSeconds = config.format === 'receiver-v1' ? receiverTimeoutSeconds : config.command.timeoutSeconds
+        const timer = setTimeout(() => stop('Command timed out.'), timeoutSeconds * 1000)
         signal?.addEventListener('abort', abort, { once: true })
         if (signal?.aborted) abort()
         child.stdout.setEncoding('utf8').on('data', (chunk) => {
@@ -412,8 +414,9 @@ export async function processRun(signal) {
         db.prepare(`UPDATE archive_runs SET status=?,finished_at=?,retry_at=?,error=?,exit_code=?,payload=? WHERE id=?`)
             .run(result.status,finished,result.status === 'retry' ? finished + 1000 * 2 ** row.attempt : null,
                 result.error ?? null,result.code ?? null,['succeeded','expired','cancelled'].includes(result.status) ? null : row.payload,row.id)
-        db.prepare('UPDATE archive_attempts SET status=?,finished_at=?,error=?,exit_code=?,diagnostics=? WHERE run_id=? AND number=?')
-            .run(result.status,finished,result.error ?? null,result.code ?? null,result.diagnostics ?? null,row.id,row.attempt + 1)
+        db.prepare('UPDATE archive_attempts SET status=?,finished_at=?,error=?,exit_code=?,diagnostics=?,output=? WHERE run_id=? AND number=?')
+            .run(result.status,finished,result.error ?? null,result.code ?? null,result.diagnostics ?? null,
+                modern && result.status === 'succeeded' ? result.output?.trim() || null : null,row.id,row.attempt + 1)
     })()
 }
 

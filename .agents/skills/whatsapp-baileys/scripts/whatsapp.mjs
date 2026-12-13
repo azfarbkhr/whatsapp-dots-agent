@@ -14,8 +14,8 @@ const commands = {
     'account-add':['name'], 'pair-status':['id'], 'pair-cancel':['id'],
     'account-delete':['account'], 'account-sync':['account'],
     chats:[...listing,'type'], contacts:listing,
-    messages:[...listing,'chat','sender','direction','media','since','until'],
-    send:['account','chat','text','request-id'], outbox:['account'],
+    messages:[...listing,'chat','sender','direction','media','since','until','before'],
+    'media-download':['account','ref'], send:['account','chat','text','request-id'], outbox:['account','request-id'],
     'automation-list':['account','limit','cursor'],
     'automation-add':['account','name','event','command','command-file','chat','sender','prefix','enable'],
     'automation-enable':['id'], 'automation-disable':['id'],
@@ -29,9 +29,10 @@ const help = `Usage: node .agents/skills/whatsapp-baileys/scripts/whatsapp.mjs <
   chats --account ACCOUNT_ID [--query TEXT] [--type direct|group] [--limit 100] [--cursor CURSOR]
   contacts --account ACCOUNT_ID [--query TEXT] [--limit 100] [--cursor CURSOR]
   messages --account ACCOUNT_ID --chat CHAT_ID [--query TEXT] [--sender SENDER_ID]
-      [--direction in|out] [--media KIND] [--since DATE] [--until DATE] [--limit 100] [--cursor CURSOR]
+      [--direction in|out] [--media KIND] [--since DATE] [--until DATE] [--before MESSAGE_REF] [--limit 100] [--cursor CURSOR]
+  media-download --account ACCOUNT_ID --ref MESSAGE_REF
   send --account ACCOUNT_ID --chat CHAT_ID --text TEXT --request-id UNIQUE_ID
-  outbox --account ACCOUNT_ID
+  outbox --account ACCOUNT_ID [--request-id UNIQUE_ID]
   automation-list [--account ACCOUNT_ID] [--limit 100] [--cursor CURSOR]
   automation-add --account ACCOUNT_ID --name NAME --event EVENT [--event EVENT...]
       --command COMMAND (or --command-file PATH) [--chat CHAT_ID...] [--sender SENDER_ID...] [--prefix TEXT] [--enable]
@@ -168,7 +169,10 @@ async function run(command, options) {
         case 'messages':
             if (options.direction && !['in','out'].includes(options.direction)) throw new Error('Choose --direction in or out.')
             return page('messages',{...listFilters(),chatId:required('chat'),senderId:options.sender,
-                direction:options.direction,media:options.media,since:dateSeconds(options.since),until:dateSeconds(options.until,true)})
+                direction:options.direction,media:options.media,since:dateSeconds(options.since),until:dateSeconds(options.until,true),
+                before:options.before})
+        case 'media-download':
+            return (await action('media.download',{accountId:required('account'),ref:required('ref')})).result
         case 'send': {
             const chat = required('chat')
             if (!/^\d+(?:[:-]\d+)?@(s\.whatsapp\.net|lid|g\.us)$/.test(chat)) throw new Error('Use the exact chat ID from chats.')
@@ -176,7 +180,8 @@ async function run(command, options) {
             if (id.length > 120) throw new Error('Use a request ID of at most 120 characters.')
             return post(accountPath()+'/send',{target:chat,text:required('text'),idempotencyKey:'cli:'+id},'send')
         }
-        case 'outbox': return request(accountPath()+'/outbox')
+        case 'outbox': return request(accountPath()+'/outbox' + (options['request-id']
+            ? '?' + new URLSearchParams({requestId:options['request-id']}) : ''))
         case 'automation-list': return page('receivers',{accountId:options.account,limit:options.limit,cursor:options.cursor})
         case 'automation-add': {
             if (Boolean(options.command) === Boolean(options['command-file'])) throw new Error('Supply either --command or --command-file.')

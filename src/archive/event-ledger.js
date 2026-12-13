@@ -74,7 +74,7 @@ export function messageSnapshot(accountId, row, fallback = {}) {
     const rawMessage = row?.raw?.message
     const context = rawMessage && Object.values(rawMessage).find(node => node?.contextInfo?.stanzaId)?.contextInfo
     return {
-        id, chat, sender,
+        id, ref: row ? messageRef(row) : null, chat, sender,
         text: row ? (row.text ?? row.media_caption ?? null) : fallback.text ?? null,
         reactions: reactions.map(reaction => ({ emoji: reaction.reaction_text,
             sender: senderIdentity(accountId, reaction.reaction_jid), occurredAt: isoMillis(reaction.reaction_timestamp) })),

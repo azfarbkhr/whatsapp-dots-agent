@@ -73,6 +73,10 @@ export function migrateArchive(db) {
         db.exec('ALTER TABLE archive_attempts ADD COLUMN diagnostics TEXT')
         mark.run('archive-attempt-diagnostics-v1')
     })()
+    if (!migrated.get('archive-attempt-output-v1')) db.transaction(() => {
+        db.exec('ALTER TABLE archive_attempts ADD COLUMN output TEXT')
+        mark.run('archive-attempt-output-v1')
+    })()
     try {
         db.exec('CREATE VIRTUAL TABLE temp.archive_fts_probe USING fts5(text); DROP TABLE temp.archive_fts_probe')
     } catch {
