@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import Database from 'better-sqlite3-multiple-ciphers'
-import { access, chmod, mkdir, writeFile } from 'node:fs/promises'
+import { access, chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { CONTROL_DIRECTORY, DATA_DIRECTORY, DATABASE_FILE, MEDIA_DIRECTORY } from './paths.js'
@@ -12,6 +12,7 @@ import { BufferJSON } from '@whiskeysockets/baileys'
 
 
 export { SERVICE_DIRECTORY, DATA_DIRECTORY, DATABASE_FILE, MEDIA_DIRECTORY } from './paths.js'
+const ARCHIVE_KEY_FILE = join(CONTROL_DIRECTORY, 'archive-key.dpapi')
 const DPAPI_REGISTRY_READ = String.raw`
 $ErrorActionPreference = 'Stop'
 $path = 'HKCU:\Software\WhatsAppDotsAgent'
@@ -99,9 +100,16 @@ async function getDatabaseKey() {
         const { Dpapi, isPlatformSupported } = await import('@primno/dpapi')
         if (!isPlatformSupported) throw new Error('Windows DPAPI is unavailable.')
         const entropy = Buffer.from('WhatsApp Dots Agent SQLite key v1', 'utf8')
-        const read = runPowerShell(DPAPI_REGISTRY_READ)
-        if (read.error || read.status !== 0) throw new Error('Unable to read the protected Windows key.')
-        let protectedKey = read.stdout.trim()
+        let protectedKey
+        try {
+            protectedKey = (await readFile(ARCHIVE_KEY_FILE, 'utf8')).trim()
+            if (!protectedKey) throw new Error('The protected archive key file is empty.')
+        } catch (error) {
+            if (error.code !== 'ENOENT') throw error
+            const read = runPowerShell(DPAPI_REGISTRY_READ)
+            if (read.error || read.status !== 0) throw new Error('Unable to read the protected Windows key.')
+            protectedKey = read.stdout.trim()
+        }
         if (!protectedKey) {
             if (databaseExisted) throw new Error('Existing archive has no Windows database key.')
             const raw = randomBytes(32)
@@ -115,8 +123,8 @@ async function getDatabaseKey() {
         const raw = Dpapi.unprotectData(Buffer.from(protectedKey, 'base64'), entropy, 'CurrentUser')
         if (raw.length !== 32) throw new Error('The protected Windows key has an invalid length.')
         return Buffer.from(raw).toString('hex')
-    } catch {
-        throw new Error('Unable to load the WhatsApp database key from Windows DPAPI. No database was opened.')
+    } catch (error) {
+        throw new Error('Unable to load the WhatsApp database key from Windows DPAPI. No database was opened.', { cause: error })
     }
 }
 
@@ -697,22 +705,26 @@ export function listGroupParticipants(accountId, groupJid) {
         .all(accountId, groupJid)
 }
 
-export function upsertChat(accountId, chat) {
+export function upsertChat(accountId, chat, { unreadDelta = false } = {}) {
     if (!chat?.id) return
     const name = chat.name || chat.subject || chat.notify || null
+    const unreadCount = chat.unreadCount === null && unreadDelta ? 0 : chat.unreadCount
     db.prepare(`INSERT INTO chats
         (account_id, jid, name, is_group, unread_count, last_message_at, archived, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(account_id, jid) DO UPDATE SET
             name = COALESCE(excluded.name, chats.name),
             is_group = MAX(chats.is_group, excluded.is_group),
-            unread_count = CASE WHEN ? IS NULL THEN chats.unread_count ELSE excluded.unread_count END,
+            unread_count = CASE
+                WHEN ? IS NULL THEN chats.unread_count
+                WHEN ? AND excluded.unread_count > 0 THEN MAX(chats.unread_count, 0) + excluded.unread_count
+                ELSE excluded.unread_count END,
             last_message_at = COALESCE(MAX(chats.last_message_at, excluded.last_message_at),chats.last_message_at,excluded.last_message_at),
             archived = CASE WHEN ? IS NULL THEN chats.archived ELSE excluded.archived END,
             updated_at = excluded.updated_at`)
         .run(accountId, chat.id, name, chat.id.endsWith('@g.us') ? 1 : 0,
-            Number(chat.unreadCount || 0), Number(chat.conversationTimestamp || 0) || null,
-            chat.archive ? 1 : 0, now(), chat.unreadCount == null ? null : Number(chat.unreadCount),
+            Number(unreadCount || 0), Number(chat.conversationTimestamp || 0) || null,
+            chat.archive ? 1 : 0, now(), unreadCount == null ? null : Number(unreadCount), Number(unreadDelta),
             chat.archive == null ? null : Number(chat.archive))
 }
 

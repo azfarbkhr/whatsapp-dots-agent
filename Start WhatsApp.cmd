@@ -7,8 +7,10 @@ node.exe -e "process.exit(process.versions.node.split('.')[0] === '24' ? 0 : 1)"
 if errorlevel 1 goto needNode
 where npm.cmd >nul 2>&1
 if errorlevel 1 goto needNode
-start "WhatsApp Dots Agent" node.exe src\launch.mjs %*
+title WhatsApp Dots Agent
+node.exe src\launch.mjs %*
 set "WA_EXIT=%ERRORLEVEL%"
+if not "%WA_EXIT%"=="0" if /i not "%~1"=="--no-browser" pause
 popd
 exit /b %WA_EXIT%
 

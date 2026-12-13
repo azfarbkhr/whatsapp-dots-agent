@@ -168,7 +168,8 @@ export function registerDashboard(app, manager, { config, sameSecret, sameOrigin
     app.get('/api/dashboard/bootstrap', context => {
         const accounts = manager.listAccounts().map(account => ({
             ...account, lastSync:account.syncUpdatedAt, contactSyncAvailable:true,
-            unreadCount:db.prepare('SELECT COALESCE(SUM(unread_count),0) AS n FROM chats WHERE account_id=?').get(account.id).n,
+            unreadCount:db.prepare(`SELECT COALESCE(SUM(MAX(unread_count,0)),0) AS n FROM chats
+                WHERE account_id=? AND jid <> 'status@broadcast'`).get(account.id).n,
         }))
         const names = new Set(accounts.map(a => a.id))
         return context.json({ csrf:config.formToken, accounts,

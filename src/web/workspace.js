@@ -171,7 +171,7 @@ document.addEventListener('toggle',event=>{
                 badge(a.status)+(a.lastError?`<small>${esc(a.lastError)}</small>`:''),
                 formatTime(a.lastConnectedAt,{alwaysDate:true}),formatTime(a.lastSync,{alwaysDate:true}),
                 a.syncStatus?badge(displayStatus(a.syncStatus)+syncProgress):'—',
-                formatTime(a.createdAt,{alwaysDate:true}),esc(a.unreadCount??0),
+                formatTime(a.createdAt,{alwaysDate:true}),`<span data-unread-account="${esc(a.id)}">${esc(a.unreadCount??0)}</span>`,
                 `<div class="actions">${iconLink('chats',{account:a.id},'View chats','messages-square')}${iconLink('contacts',{account:a.id},'View contacts','contact')}
                     ${accountMenu(a)}</div>`
             ]
@@ -701,7 +701,14 @@ function outboxChange(id,mode) {
         return false
     }
     async function syncPage(page){
-        if((getRoute().page||'accounts')!==page||document.querySelector('dialog[open], :popover-open')||
+        if((getRoute().page||'accounts')!==page)return
+        if(page==='accounts'){
+            for(const cell of document.querySelectorAll('[data-unread-account]')){
+                const account=accounts.find(a=>a.id===cell.dataset.unreadAccount)
+                if(account)cell.textContent=account.unreadCount??0
+            }
+        }
+        if(document.querySelector('dialog[open], :popover-open')||
             document.activeElement?.matches('input,textarea,select,button,a'))return
         if(page==='chats'){
             const chat=getSelectedChat(), body=$('#thread-body')

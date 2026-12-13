@@ -536,10 +536,13 @@ export class AccountManager {
             if (this.sessions.get(accountId) === session) saveContactAlias(accountId, lid, pn, true)
         })
         socket.ev.on('chats.upsert', (chats) => {
+            if (this.sessions.get(accountId) !== session || this.shuttingDown) return
             transaction(() => chats.forEach((chat) => upsertChat(accountId, chat)))
         })
         socket.ev.on('chats.update', (chats) => {
-            transaction(() => chats.forEach((chat) => upsertChat(accountId, chat)))
+            if (this.sessions.get(accountId) !== session || this.shuttingDown) return
+            // Baileys sends new unread messages as deltas on chat updates.
+            transaction(() => chats.forEach((chat) => upsertChat(accountId, chat, { unreadDelta: true })))
         })
         socket.ev.on('groups.upsert', (groups) => {
             transaction(() => groups.forEach((group) => upsertGroup(accountId, group)))

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { Dpapi } from '@primno/dpapi'
 import { execFile, fork } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
@@ -18,9 +19,9 @@ test('repo-local archive and linked accounts survive interrupted pairing and ser
     await symlink(resolve('node_modules'), join(root, 'node_modules'), 'junction')
 
     const storePath = join(root, 'src', 'storage', 'store.js')
-    const key = randomBytes(32).toString('hex')
+    const key = randomBytes(32)
     const storeSource = await readFile(storePath, 'utf8')
-    await writeFile(storePath, storeSource.replace('await getDatabaseKey()', JSON.stringify(key)))
+    await writeFile(storePath, storeSource.replace('await getDatabaseKey()', JSON.stringify(key.toString('hex'))))
     const managerPath = join(root, 'src', 'accounts', 'account-manager.js')
     const managerSource = await readFile(managerPath, 'utf8')
     await writeFile(managerPath, managerSource.replace('socket = makeWASocket({', 'socket = globalThis.createTestSocket({'))
@@ -126,6 +127,10 @@ store.closeStore()
         child.kill('SIGKILL')
         await exited
     }
+    const entropy = Buffer.from('WhatsApp Dots Agent SQLite key v1', 'utf8')
+    const protectedKey = Dpapi.protectData(key, entropy, 'CurrentUser')
+    await writeFile(join(root, '.control', 'archive-key.dpapi'), Buffer.from(protectedKey).toString('base64'))
+    await writeFile(storePath, storeSource)
     await run(process.execPath, [fixture, 'recover'])
     await run(process.execPath, [fixture, 'verify'])
 

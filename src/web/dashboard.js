@@ -530,9 +530,9 @@ void refresh().then(ok=>{
     else workspace.innerHTML='<p class="empty">Unable to load the dashboard. Reload to try again.</p>'
 })
 setInterval(async()=>{
-    if(document.hidden||document.querySelector('dialog[open], :popover-open')||
-        document.activeElement?.matches('input,textarea,select,button,a'))return
     const page=getRoute().page||'accounts'
+    if(document.hidden||(page!=='accounts'&&(document.querySelector('dialog[open], :popover-open')||
+        document.activeElement?.matches('input,textarea,select,button,a'))))return
     if(await refresh({redraw:false}))void ui.syncPage(page)
 },10000)
 })()

@@ -24,7 +24,7 @@ The [dashboard](../src/web/index.html) uses plain JavaScript, CSS and Lucide ico
 
 ## Storage and identity
 
-[The store](../src/storage/store.js) opens `data/whatsapp.sqlite` using `better-sqlite3-multiple-ciphers` in SQLCipher mode. Windows DPAPI protects the database key under the current user's registry profile. Control credentials live separately in `.control/`. Media and receiver-created files are outside database encryption. The [archive export page](http://127.0.0.1:3211/archive) writes plaintext exports, so choose a private destination.
+[The store](../src/storage/store.js) opens `data/whatsapp.sqlite` using `better-sqlite3-multiple-ciphers` in SQLCipher mode. Windows DPAPI protects the database key for the current user. Setup stores the protected key in the Windows registry. During recovery, `.control/archive-key.dpapi` can hold the matching DPAPI-protected key for this installation. When present, this file takes precedence over the registry value. Keep it private and preserve it with the matching archive backup. Control credentials also live in `.control/`. Media and receiver-created files are outside database encryption. The [archive export page](http://127.0.0.1:3211/archive) writes plaintext exports, so choose a private destination.
 
 - An account owns Baileys credentials and auth keys, contacts, phone and LID aliases, chats, group participants and history sync state. Aliases help resolve the same contact across WhatsApp address formats.
 - Messages are identified by account, chat, message ID and participant. Reactions and receipts refer to that identity. [Search](../src/archive/search.js) exposes opaque message references so consumers can request context without reconstructing keys.

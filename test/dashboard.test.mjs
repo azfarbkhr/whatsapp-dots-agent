@@ -103,6 +103,21 @@ test('dashboard pairing is private until WhatsApp opens and console actions use 
     assert.ok(synced.accounts[0].lastSync)
     assert.ok(synced.activity.some(item=>item.event==='Contacts synced'))
     assert.equal(store.getContact(id,providerLid).name,'Address book fixture')
+    const {ev:chatEvents} = manager.sessions.get(id).socket
+    const unreadTotal = async () => (await get('bootstrap').then(r=>r.json())).accounts[0].unreadCount
+    await manager.processHistory(manager.sessions.get(id), {chats:[{id:providerPhone,unreadCount:4}]})
+    assert.equal(await unreadTotal(),4)
+    chatEvents.emit('chats.update',[{id:providerPhone,unreadCount:2}])
+    chatEvents.emit('chats.update',[{id:providerPhone,unreadCount:1}])
+    chatEvents.emit('chats.update',[{id:providerPhone,name:'Updated chat name'}])
+    assert.equal(await unreadTotal(),7)
+    chatEvents.emit('chats.upsert',[{id:providerPhone,unreadCount:3}])
+    chatEvents.emit('chats.upsert',[{id:providerLid,unreadCount:-1},{id:'status@broadcast',unreadCount:8}])
+    assert.equal(await unreadTotal(),3)
+    chatEvents.emit('chats.update',[{id:providerLid,unreadCount:1},{id:providerPhone,unreadCount:0}])
+    assert.equal(await unreadTotal(),1)
+    chatEvents.emit('chats.update',[{id:providerLid,unreadCount:null}])
+    assert.equal(await unreadTotal(),0)
     const groupId = '1234567890@g.us'
     await manager.processHistory(manager.sessions.get(id),{
         chats:[{id:groupId,name:'Fixture Team'}],
