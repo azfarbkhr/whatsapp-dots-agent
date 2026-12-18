@@ -14,6 +14,8 @@ const commands = {
     'account-add':['name'], 'pair-status':['id'], 'pair-cancel':['id'],
     'account-delete':['account'], 'account-sync':['account'],
     chats:[...listing,'type'], contacts:listing,
+    'contact-add':['account','name','phone'],
+    'group-join':['account','invite'],
     messages:[...listing,'chat','sender','direction','media','since','until','before'],
     'media-download':['account','ref'], send:['account','chat','text','request-id'], outbox:['account','request-id'],
     'automation-list':['account','limit','cursor'],
@@ -27,7 +29,9 @@ const help = `Usage: node .agents/skills/whatsapp-baileys/scripts/whatsapp.mjs <
   pair-status | pair-cancel --id PAIRING_ID
   account-sync | account-delete --account ACCOUNT_ID
   chats --account ACCOUNT_ID [--query TEXT] [--type direct|group] [--limit 100] [--cursor CURSOR]
+  group-join --account ACCOUNT_ID --invite INVITE_URL
   contacts --account ACCOUNT_ID [--query TEXT] [--limit 100] [--cursor CURSOR]
+  contact-add --account ACCOUNT_ID --name NAME --phone INTERNATIONAL_NUMBER
   messages --account ACCOUNT_ID --chat CHAT_ID [--query TEXT] [--sender SENDER_ID]
       [--direction in|out] [--media KIND] [--since DATE] [--until DATE] [--before MESSAGE_REF] [--limit 100] [--cursor CURSOR]
   media-download --account ACCOUNT_ID --ref MESSAGE_REF
@@ -44,7 +48,7 @@ class OfflineError extends Error {}
 class StartingError extends Error {}
 class RequestTimeoutError extends Error {}
 
-async function request(path, { method = 'GET', scope = 'read', body, timeout = 90_000 } = {}) {
+async function request(path, { method = 'GET', scope = 'read', body, timeout = 90_000, interruptedMessage } = {}) {
     let token
     try {
         const config = JSON.parse(await readFile(controlFile,'utf8'))
@@ -62,7 +66,7 @@ async function request(path, { method = 'GET', scope = 'read', body, timeout = 9
     } catch (error) {
         if (error.cause?.code === 'ECONNREFUSED') throw new OfflineError('WhatsApp is stopped. Run the start command.')
         const RequestError = error.name === 'TimeoutError' ? RequestTimeoutError : Error
-        throw new RequestError('The local request did not finish. Check status or the outbox before attempting a write again.')
+        throw new RequestError(interruptedMessage || 'The local request did not finish. Check status or the outbox before attempting a write again.')
     }
     const result = await response.json().catch(() => null)
     if (response.status === 503) throw new StartingError('WhatsApp is starting.')
@@ -165,7 +169,17 @@ async function run(command, options) {
         }
         case 'account-sync': return action('account.sync',{accountId:required('account')})
         case 'chats': return page('chats',{...listFilters(),type:options.type})
+        case 'group-join': return request(accountPath()+'/groups/join',{
+            method:'POST', scope:'manage', body:{invite:required('invite')}, timeout:250_000,
+            interruptedMessage:'The local request did not finish. Check WhatsApp for group membership or a pending request before retrying.',
+        })
         case 'contacts': return page('contacts',listFilters())
+        case 'contact-add': return request(accountPath()+'/contacts',{
+            method:'POST', scope:'manage',
+            body:{name:required('name'),phone:required('phone'),syncToPhone:true},
+            timeout:250_000,
+            interruptedMessage:'The contact save did not finish. Check the contact before retrying.',
+        })
         case 'messages':
             if (options.direction && !['in','out'].includes(options.direction)) throw new Error('Choose --direction in or out.')
             return page('messages',{...listFilters(),chatId:required('chat'),senderId:options.sender,

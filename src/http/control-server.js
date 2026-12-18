@@ -446,6 +446,7 @@ function apiActivityAction(method, path) {
     if (path.endsWith('/conversations')) return 'conversations'
     if (path.endsWith('/messages')) return method === 'GET' ? 'read' : null
     if (path.endsWith('/contacts')) return method === 'GET' ? 'contacts' : 'contact.add'
+    if (path.endsWith('/groups/join')) return method === 'POST' ? 'group.join' : null
     if (path.includes('/groups/')) return 'members'
     if (path.endsWith('/outbox')) return 'outbox'
     if (path.endsWith('/export')) return 'export'
@@ -476,6 +477,7 @@ function activityActionLabel(action) {
         'account.reconnect': 'Reconnect account', 'account.rename': 'Rename account', 'account.disconnect': 'WhatsApp disconnected', 'account.repair': 'Pair account again',
         'contact.add': 'Add contact', 'contact.update': 'Update contact', conversations: 'View conversations',
         contacts: 'View contacts', export: 'Export messages', history: 'Request older history', members: 'View group members',
+        'group.join': 'Join group',
         media: 'Retrieve media', outbox: 'View send outbox',
         read: 'Read messages', react: 'React to message', send: 'Send message', 'service.accounts': 'List accounts', 'service.start': 'Start service',
         'service.status': 'Check service status', 'command.invalid': 'Invalid command',
@@ -526,13 +528,19 @@ export function createApp(manager, config, shutdown) {
             if (result.provider_message_id) details.providerMessageId = result.provider_message_id
             if (result.messageId) details.messageId = result.messageId
             if (typeof result.chat_jid === 'string') activityChatJid = result.chat_jid
+            if (action === 'group.join' && typeof result.groupId === 'string') {
+                activityChatJid = result.groupId
+                details.status = result.status
+                if (result.status === 'pending_approval') outcome = 'accepted'
+            }
         } catch { /* Non-JSON routes still get a status-only activity entry. */ }
         const accountId = url.pathname.match(/\/api\/v1\/accounts\/([^/]+)/)?.[1]
         addRequestActivity(manager, {
             id: randomUUID(), source: 'api', action, accountId: accountId ? decodeURIComponent(accountId) : null,
             chatJid: activityChatJid, outcome, relatedId,
             durationMs: Date.now() - startedAt, details,
-            errorCode: outcome === 'uncertain' ? 'send_uncertain' : outcome === 'failed' ? `http_${context.res.status}` : null,
+            errorCode: outcome === 'uncertain' ? (action === 'group.join' ? 'join_uncertain' : 'send_uncertain')
+                : outcome === 'failed' ? `http_${context.res.status}` : null,
         })
     })
     app.use('/ui/*', async (context, next) => {
@@ -1117,7 +1125,13 @@ export function createApp(manager, config, shutdown) {
         const denied = requireToken(context, config.manageToken)
         if (denied) return denied
         const body = await context.req.json()
-        return sendJson(context, { ok: true, contact: manager.addContact(context.req.param('accountId'), body) }, 201)
+        const accountId = context.req.param('accountId')
+        if (!manager.getAccount(accountId)) return sendJson(context, { ok: false, error: 'Account not found.' }, 404)
+        if (body.syncToPhone === true) {
+            const result = await manager.saveContactToPhone(accountId, body)
+            return sendJson(context, { ok: true, ...result }, result.status === 'whatsapp_verified' ? 200 : 202)
+        }
+        return sendJson(context, { ok: true, status: 'local_saved', contact: manager.addContact(accountId, body) }, 201)
     })
     app.patch('/api/v1/accounts/:accountId/name', async (context) => {
         const denied = requireToken(context, config.manageToken)
@@ -1149,6 +1163,14 @@ export function createApp(manager, config, shutdown) {
         if (denied) return denied
         const result = await manager.deleteAccount(context.req.param('accountId'))
         return sendJson(context, { ok: true, ...result })
+    })
+    app.post('/api/v1/accounts/:accountId/groups/join', async (context) => {
+        const denied = requireToken(context, config.manageToken)
+        if (denied) return denied
+        const body = await context.req.json()
+        const result = await manager.joinGroup(context.req.param('accountId'), body?.invite)
+        return sendJson(context, { ok: true, ...result },
+            ['pending_approval', 'uncertain'].includes(result.status) ? 202 : 200)
     })
     app.post('/api/v1/accounts/:accountId/send', async (context) => {
         const denied = requireToken(context, config.sendToken)

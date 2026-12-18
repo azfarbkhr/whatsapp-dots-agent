@@ -43,12 +43,14 @@ export async function readSavedContacts(socket, logger) {
         }
         if (!collection.hasMorePatches) {
             const contacts = []
-            const events = { emit: (event, entries) => {
-                if (event === 'contacts.upsert') contacts.push(...entries)
-            } }
             for (const mutation of mutations.values()) {
                 const action = mutation.syncAction.value
                 if (action?.contactAction || action?.lidContactAction) {
+                    const events = { emit: (event, entries) => {
+                        if (event !== 'contacts.upsert') return
+                        const syncToPhone = action.contactAction?.saveOnPrimaryAddressbook
+                        contacts.push(...entries.map(contact => ({ ...contact, syncToPhone })))
+                    } }
                     processSyncAction(mutation, events, socket.user, undefined, logger)
                 }
             }

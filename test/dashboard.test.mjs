@@ -41,6 +41,7 @@ test('dashboard pairing is private until WhatsApp opens and console actions use 
         operation:proto.SyncdMutation.SyncdOperation.SET,
         syncAction:{contactAction:{fullName:'Address book fixture',lidJid:providerLid}},
     },keyId,newLTHashState(),async()=>syncKey)
+    let contactReadPatch = providerPatch.patch
     manager.restoreContactAliases = async () => {}
     manager.refreshMissingGroupMetadata = async () => {}
     manager.connectAccount = async (id) => {
@@ -50,7 +51,7 @@ test('dashboard pairing is private until WhatsApp opens and console actions use 
                 contactSyncRequests.push({id,collection:node.content[0].content[0].attrs})
                 return {tag:'iq',attrs:{},content:[{tag:'sync',attrs:{},content:[
                     {tag:'collection',attrs:{name:'critical_unblock_low',version:'0'},content:[
-                        {tag:'patch',attrs:{},content:proto.SyncdPatch.encode(providerPatch.patch).finish()},
+                        {tag:'patch',attrs:{},content:proto.SyncdPatch.encode(contactReadPatch).finish()},
                     ]},
                 ]}]}
             },
@@ -248,7 +249,89 @@ test('dashboard pairing is private until WhatsApp opens and console actions use 
         const cli = async (...args) => JSON.parse((await promisify(execFile)(process.execPath,[script,...args],{cwd:root})).stdout)
         assert.deepEqual((await cli('status')).storage, { database:join(root,'data','whatsapp.sqlite'), attachments:join(root,'data','media') })
         assert.equal((await cli('accounts')).accounts[0].id,id)
+        const joinGroupId = '1234567891@g.us'
+        const invite = 'https://chat.whatsapp.com/Synthetic_Invite-01?mode=ac_t'
+        const group = {id:joinGroupId,subject:'Invite fixture',participants:[]}
+        const {socket} = manager.sessions.get(id)
+        const joinAttempts = []
+        let participating = {}
+        socket.groupGetInviteInfo = async (code) => {
+            assert.equal(code,'Synthetic_Invite-01')
+            return group
+        }
+        socket.groupFetchAllParticipating = async () => {
+            socket.ev.emit('groups.update',Object.values(participating))
+            return participating
+        }
+        const contactQuery = socket.query
+        let inviteResponse = async () => {
+            participating = {[joinGroupId]:group}
+            return {tag:'iq',attrs:{},content:[{tag:'group',attrs:{jid:joinGroupId}}]}
+        }
+        socket.query = async (node) => {
+            if (node.attrs.xmlns !== 'w:g2') return contactQuery(node)
+            assert.equal(node.attrs.type,'set')
+            joinAttempts.push(node.content[0].attrs.code)
+            return inviteResponse()
+        }
+        const deniedJoin = await app.request(origin+`/api/v1/accounts/${id}/groups/join`,{
+            method:'POST',headers:{host:'127.0.0.1:3211',authorization:'Bearer read','content-type':'application/json'},
+            body:JSON.stringify({invite}),
+        })
+        assert.equal(deniedJoin.status,401)
+        await assert.rejects(cli('group-join','--account',id,'--invite','https://chat.whatsapp.com.example/Synthetic'),
+            /Provide a valid/)
+        await assert.rejects(cli('group-join','--account','missing','--invite',invite),/exact, connected WhatsApp account ID/)
+        assert.deepEqual(joinAttempts,[])
+
+        const joinArgs = ['group-join','--account',id,'--invite',invite]
+        assert.deepEqual(await cli(...joinArgs),{
+            ok:true,accountId:id,groupId:joinGroupId,groupName:group.subject,status:'joined',
+        })
+        assert.equal((await cli(...joinArgs)).status,'already_member')
+        assert.deepEqual(joinAttempts,['Synthetic_Invite-01'])
+        assert.ok((await cli('chats','--account',id,'--type','group')).chats.some(chat=>chat.id===joinGroupId))
+
+        participating = {}
+        inviteResponse = async () => ({tag:'iq',attrs:{},content:[
+            {tag:'membership_approval_request',attrs:{jid:joinGroupId}},
+        ]})
+        assert.equal((await cli(...joinArgs)).status,'pending_approval')
+        inviteResponse = async () => undefined
+        assert.equal((await cli(...joinArgs)).status,'uncertain')
+        inviteResponse = async () => { throw Object.assign(new Error(invite),{data:403}) }
+        await assert.rejects(cli(...joinArgs),error => {
+            assert.match(error.stderr,/WhatsApp rejected the group join/)
+            assert.doesNotMatch(error.stderr,/Synthetic_Invite/)
+            return true
+        })
+        socket.groupGetInviteInfo = async () => { throw Object.assign(new Error(invite),{data:410}) }
+        await assert.rejects(cli(...joinArgs),/invite link has been revoked/)
+
         assert.equal((await cli('account-sync','--account',id)).ok,true)
+        const newPhone = '12025550119'
+        const newJid = `${newPhone}@s.whatsapp.net`
+        const newName = 'Synced contact fixture'
+        socket.onWhatsApp = async phone => {
+            assert.equal(phone,newPhone)
+            return [{jid:newJid,exists:true}]
+        }
+        socket.addOrEditContact = async (jid, fields) => {
+            assert.equal(jid,newJid)
+            assert.equal(fields.saveOnPrimaryAddressbook,true)
+            assert.equal(fields.fullName,newName)
+            const written = await encodeSyncdPatch({
+                type:'critical_unblock_low',index:['contact',jid],apiVersion:2,
+                operation:proto.SyncdMutation.SyncdOperation.SET,syncAction:{contactAction:fields},
+            },keyId,newLTHashState(),async()=>syncKey)
+            contactReadPatch = written.patch
+        }
+        const syncedContact = await cli('contact-add','--account',id,'--name',newName,'--phone',`+${newPhone}`)
+        assert.equal(syncedContact.status,'whatsapp_verified')
+        assert.equal(syncedContact.contact.name,newName)
+        assert.equal(syncedContact.contact.phone,newPhone)
+        contactReadPatch = providerPatch.patch
+
         const firstPage = await cli('chats','--account',id,'--type','direct','--limit','1')
         assert.equal(firstPage.chats.length,1)
         const otherChats = await cli('chats','--account',id,'--type','direct','--cursor',firstPage.nextCursor)

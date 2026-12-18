@@ -11,6 +11,7 @@ import makeWASocket, {
     DisconnectReason,
     downloadMediaMessage,
     fetchLatestWaWebVersion,
+    getBinaryNodeChild,
     proto,
 } from '@whiskeysockets/baileys'
 
@@ -146,6 +147,7 @@ function publicAccount(account, runtime = null) {
 export class AccountManager {
     constructor() {
         this.sessions = new Map()
+        this.groupJoins = new Map()
         this.shuttingDown = false
         this.webVersion = undefined
         this.webVersionExpires = 0
@@ -929,6 +931,36 @@ export class AccountManager {
         return getContact(accountId, jid)
     }
 
+    async saveContactToPhone(accountId, input) {
+        const session = this.sessions.get(accountId)
+        if (!session?.socket || session.status !== 'connected') throw new Error('Connect this WhatsApp account before saving a contact.')
+        const name = String(input.name || '').trim()
+        const phone = normalizePhone(input.phone)
+        if (!name || !/^\d{10,15}$/.test(phone)) throw new Error('Provide a contact name and a valid phone number.')
+        const pnJid = `${phone}@s.whatsapp.net`
+        const contact = getContact(accountId, pnJid)
+        if (contact?.phone !== phone) {
+            const results = await session.socket.onWhatsApp(phone)
+            if (!results?.some(result => result.exists && result.jid === pnJid)) {
+                throw new Error('WhatsApp could not verify this number. Check the number and country code.')
+            }
+        }
+        const lidJid = contact?.jid.endsWith('@lid') ? contact.jid : undefined
+        try {
+            await session.socket.addOrEditContact(pnJid, {
+                fullName: name, pnJid, lidJid, saveOnPrimaryAddressbook: true,
+            })
+        } catch {
+            // The write can reach WhatsApp even if the local request fails.
+        }
+        const contacts = await readSavedContacts(session.socket, BAILEYS_LOGGER).catch(() => [])
+        const saved = contacts.find(row => (row.phoneNumber === pnJid || row.id === pnJid)
+            && row.name === name && row.syncToPhone === true)
+        if (!saved) return { status: 'unconfirmed' }
+        upsertContact(accountId, saved)
+        return { status: 'whatsapp_verified', contact: getContact(accountId, pnJid) }
+    }
+
     updateContact(accountId, input) {
         const jid = String(input.jid || '').trim()
         const contact = getContact(accountId, jid)
@@ -942,6 +974,73 @@ export class AccountManager {
             addServiceContact(accountId, { jid: contact.jid, phone: contact.phone, name, isKnown })
         }
         return getContact(accountId, jid)
+    }
+
+    async joinGroup(accountId, invite) {
+        const link = typeof invite === 'string' ? invite.trim() : ''
+        const code = /^https:\/\/chat\.whatsapp\.com\/([A-Za-z0-9_-]{1,128})\/?(?:\?[^\s#]*)?(?:#[^\s]*)?$/i.exec(link)?.[1]
+        if (!code) throw new Error('Provide a valid https://chat.whatsapp.com invite link.')
+        const session = this.sessions.get(accountId)
+        if (!session?.socket || session.status !== 'connected' || this.getAccount(accountId)?.pairingPending) {
+            throw new Error('Use an exact, connected WhatsApp account ID from accounts.')
+        }
+        const key = `${accountId}:${code}`
+        const inFlight = this.groupJoins.get(key)
+        if (inFlight) return inFlight
+
+        const operation = this.acceptGroupInvite(accountId, session, code)
+        this.groupJoins.set(key, operation)
+        try {
+            return await operation
+        } finally {
+            this.groupJoins.delete(key)
+        }
+    }
+
+    async acceptGroupInvite(accountId, session, code) {
+        const { socket } = session
+        let group
+        try {
+            group = await socket.groupGetInviteInfo(code)
+        } catch (error) {
+            if (error?.data === 410) throw new Error('WhatsApp says this invite link has been revoked (code 410).')
+            if (error?.data === 406) throw new Error('WhatsApp says this invite link is invalid (code 406).')
+            if (Number.isInteger(error?.data)) throw new Error(`WhatsApp rejected the invite lookup (code ${error.data}).`)
+            throw new Error('WhatsApp could not look up this invite. Check that the link is active and the account is connected.')
+        }
+        const groupId = group?.id
+        if (!groupId || !groupId.endsWith('@g.us') || !isSupportedRecipientJid(groupId)) {
+            throw new Error('WhatsApp could not verify the group for this invite.')
+        }
+
+        const result = { accountId, groupId, groupName: group.subject || null }
+        const groups = await socket.groupFetchAllParticipating().catch(() => {
+            throw new Error('WhatsApp could not check whether this account already belongs to the group.')
+        })
+        if (Object.hasOwn(groups, groupId)) return { ...result, status: 'already_member' }
+        if (this.sessions.get(accountId) !== session || session.status !== 'connected' || this.shuttingDown) {
+            throw new Error('This WhatsApp account disconnected before the join request.')
+        }
+
+        try {
+            // groupAcceptInvite only returns the JID from a group response, omitting approval responses.
+            const response = await socket.query({
+                tag: 'iq', attrs: { to: '@g.us', xmlns: 'w:g2', type: 'set' },
+                content: [{ tag: 'invite', attrs: { code } }],
+            })
+            if (getBinaryNodeChild(response, 'membership_approval_request')?.attrs.jid === groupId) {
+                return { ...result, status: 'pending_approval' }
+            }
+        } catch (error) {
+            // Baileys puts WhatsApp's explicit rejection code in error.data.
+            const status = error?.data
+            if (Number.isInteger(status) && status >= 400 && status < 500 && status !== 408) {
+                throw new Error(`WhatsApp rejected the group join (code ${status}).`)
+            }
+        }
+        const updatedGroups = await socket.groupFetchAllParticipating().catch(() => null)
+        if (updatedGroups && Object.hasOwn(updatedGroups, groupId)) return { ...result, status: 'joined' }
+        return { ...result, status: 'uncertain' }
     }
 
     async send(accountId, input) {

@@ -37,6 +37,28 @@ node $wa messages --account ACCOUNT_ID --chat CHAT_ID --before MESSAGE_REF --lim
 
 For paged commands, pass `nextCursor` as `--cursor` with unchanged filters until the requested scope is covered or the cursor is null. Pages hold up to 100 entries. Restart when changing filters. Live sync can reorder lists. Deduplicate by ID or message reference and disclose any gaps.
 
+## Save a contact
+
+Use `contact-add` with the exact connected account ID, display name and phone number with its country code. The command saves the contact through WhatsApp with phone address book sync enabled.
+
+For Build Remote Team contacts, use `[full name] ([job title] Build Remote Team)`. For example, `Aamna Rashid (Sales Rep Build Remote Team)`.
+
+```powershell
+node $wa contact-add --account ACCOUNT_ID --name 'Example Contact (Sales Rep Build Remote Team)' --phone '+12025550119'
+```
+
+The JSON status `whatsapp_verified` confirms the requested name and phone-sync setting in WhatsApp’s saved contacts. For `unconfirmed` or an interrupted request, check the existing contact with `contacts` and in WhatsApp before retrying.
+
+## Join a group from an invite
+
+Resolve the connected account by exact ID and use the full WhatsApp group invite link for a join the user authorized.
+
+```powershell
+node $wa group-join --account ACCOUNT_ID --invite 'https://chat.whatsapp.com/INVITE_CODE'
+```
+
+The result includes `accountId`, `groupId`, `groupName` and `status`. `joined` and `already_member` confirm membership. `pending_approval` means WhatsApp acknowledged the request and membership still requires approval. For `uncertain` or an interrupted request, check membership and pending requests in WhatsApp before retrying. When using a receiver, scope the join to the authorized account and trusted input. Keep invite links private.
+
 ## Inspect attachments and speech
 
 1. Check caption, type and reference. A URL alone does not confirm a cached file. For deferred or missing media, connect the account and use `node $wa media-download --account ACCOUNT_ID --ref MESSAGE_REF`. Resolve the returned relative URL against `http://127.0.0.1:3211/`. Use the local cache endpoint for the verified reference.
